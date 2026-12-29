@@ -119,6 +119,9 @@ fn print_once(mut sampler: Sampler) -> Result<(), String> {
         Some(rest) => {
             println!("Whole laptop    {:6.2} W   (battery gauge {:.2} W)", soc[0] + rest, s.battery.watts);
             println!("  Outside SoC   {rest:6.2} W   screen, SSD, Wi-Fi, lights, losses");
+            if !s.settled {
+                println!("  Provisional: whole laptop and outside SoC need about 20 s to settle; the live view shows when they have.");
+            }
         }
         None => println!("Whole laptop    unknown: battery is \"{}\"", s.battery.status),
     }
