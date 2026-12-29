@@ -13,6 +13,10 @@ const FAST: usize = 4;
 const FD_SCAN_EVERY: u64 = 10;
 /// Below this GPU load, part of the GPU power is idle power and is not blamed on anyone.
 const GPU_FLOOR: f64 = 0.02;
+/// Averaging time in seconds for the firmware's momentary core power. In a 60 s test on a
+/// Ryzen AI 9 HX 370, single values put the price ratio of the core types anywhere from 0.2 to 13;
+/// this average kept it between 1.4 and 4.5, around the true 2.6.
+const PRICE_SECONDS: f64 = 10.0;
 
 #[derive(Clone, Default, Debug)]
 pub struct Row {
@@ -40,7 +44,37 @@ struct Proc {
     gpu_fds: Vec<String>,
 }
 
+/// What one busy core of each type (Zen 5, Zen 5c) costs.
+#[derive(Default)]
+struct Prices {
+    watts: [f64; 2],
+    busy: [f64; 2],
+}
+
+impl Prices {
+    /// `busy` is the number of busy cores per type. Returns watts per busy core; together they
+    /// never exceed the power of all cores.
+    fn update(&mut self, soc: &Soc, busy: [f64; 2], dt: f64) -> [f64; 2] {
+        let (cores, weight) = if soc.exact_cores {
+            (&soc.per_core, 1.0)
+        } else {
+            (&soc.core_snapshot, 1.0 - (-dt / PRICE_SECONDS).exp())
+        };
+        let watts = [cores[..FAST].iter().sum::<f64>(), cores[FAST..].iter().sum()];
+        let busy = busy.map(|b| b.max(1e-6));
+        for kind in 0..2 {
+            self.watts[kind] += (watts[kind] - self.watts[kind]) * weight;
+            self.busy[kind] += (busy[kind] - self.busy[kind]) * weight;
+        }
+        let price = [self.watts[0] / self.busy[0], self.watts[1] / self.busy[1]];
+        // The mean gives the ratio of the prices, the live total their level.
+        let expected = price[0] * busy[0] + price[1] * busy[1];
+        if expected > 0.0 { price.map(|p| p * soc.cores / expected) } else { [0.0; 2] }
+    }
+}
+
 pub struct Tasks {
+    prices: Prices,
     procs: HashMap<u32, Proc>,
     groups: HashMap<String, u64>,
     gpu: HashMap<u64, u64>,
@@ -151,7 +185,7 @@ impl Tasks {
     pub fn new() -> Self {
         // SAFETY: sysconf has no preconditions.
         let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
-        Tasks { procs: HashMap::new(), groups: HashMap::new(), gpu: HashMap::new(), hz, round: 0 }
+        Tasks { prices: Prices::default(), procs: HashMap::new(), groups: HashMap::new(), gpu: HashMap::new(), hz, round: 0 }
     }
 
     /// Returns (processes, apps). The first call only sets the baseline and returns nothing.
@@ -219,15 +253,14 @@ impl Tasks {
             return (Vec::new(), Vec::new());
         }
 
-        // Price of one CPU second: energy of that core type divided by its busy time. Busy time
-        // is the larger of what processes report and what the cores report, so that time of
-        // vanished processes and interrupts stays in the remainder.
-        let price: [f64; 2] = std::array::from_fn(|kind| {
+        // Busy time is the larger of what processes report and what the cores report, so that time
+        // of vanished processes and interrupts stays in the remainder.
+        let busy = std::array::from_fn(|kind| {
             let range = if kind == 0 { 0..FAST } else { FAST..CORES };
-            let watts: f64 = soc.per_core[range.clone()].iter().sum();
-            let core_busy: f64 = soc.core_busy[range].iter().map(|&b| b as f64 / 100.0 * dt).sum();
-            watts * dt / busy[kind].max(core_busy).max(1e-6)
+            let cores: f64 = soc.core_busy[range].iter().map(|&b| b as f64 / 100.0).sum();
+            cores.max(busy[kind] / dt)
         });
+        let price = self.prices.update(soc, busy, dt);
 
         let gpu_total: f64 = gpu_used.iter().map(|g| g.1).sum::<f64>().max(GPU_FLOOR * dt);
         let mut by_pid: HashMap<u32, Row> = HashMap::new();
@@ -277,6 +310,38 @@ mod tests {
 
     fn map(v: &[(&str, u64)]) -> HashMap<String, u64> {
         v.iter().map(|(k, n)| (k.to_string(), *n)).collect()
+    }
+
+    fn soc(cores: f64, fast: f64, slow: f64) -> Soc {
+        let mut s = Soc { cores, ..Default::default() };
+        (s.core_snapshot[0], s.core_snapshot[FAST]) = (fast, slow);
+        s
+    }
+
+    #[test]
+    fn momentary_core_power_is_averaged() {
+        let mut p = Prices::default();
+        let mut price = [0.0; 2];
+        // Each snapshot sees only one core type at work, although both are equally busy.
+        for i in 0..100 {
+            price = p.update(&if i % 2 == 0 { soc(1.0, 3.0, 0.0) } else { soc(1.0, 0.0, 1.0) }, [0.5, 0.5], 1.0);
+            assert!((price[0] * 0.5 + price[1] * 0.5 - 1.0).abs() < 1e-9); // adds up to the live total
+        }
+        assert!((2.0..4.5).contains(&(price[0] / price[1])), "{price:?}");
+        // A type that just became idle must not make its last tasks expensive.
+        let after = p.update(&soc(1.0, 0.0, 1.0), [0.001, 1.0], 1.0);
+        assert!(after[0] * 0.001 < 0.01, "{after:?}");
+        assert_eq!(Prices::default().update(&soc(1.0, 0.0, 0.0), [0.5, 0.5], 1.0), [0.0; 2]);
+    }
+
+    #[test]
+    fn exact_core_power_is_used_as_it_is() {
+        let mut p = Prices::default();
+        p.update(&soc(9.0, 9.0, 0.0), [1.0, 1.0], 1.0);
+        let mut s = Soc { cores: 3.0, exact_cores: true, ..Default::default() };
+        (s.per_core[0], s.per_core[FAST]) = (2.0, 1.0);
+        let price = p.update(&s, [0.5, 0.25], 1.0);
+        assert!((price[0] - 4.0).abs() < 1e-9 && (price[1] - 4.0).abs() < 1e-9);
     }
 
     #[test]

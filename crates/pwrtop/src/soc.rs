@@ -19,6 +19,9 @@ pub struct Soc {
     /// Memory controller, fabric, display engine, I/O: package minus everything above.
     pub other: f64,
     pub per_core: [f64; CORES],
+    /// Firmware power of each core at one instant, unscaled. Only a mean over many samples is
+    /// meaningful.
+    pub core_snapshot: [f64; CORES],
     pub core_busy: [u16; CORES],
     pub core_mhz: [u16; CORES],
     pub temp: f64,
@@ -88,6 +91,7 @@ fn decode(b: &[u8]) -> Option<Soc> {
         mem_mhz: h(0xba),
         ..Default::default()
     };
+    s.core_snapshot = s.per_core;
     // The per-core values are not filtered like the total, so only their ratio is used.
     let sum: f64 = s.per_core.iter().sum();
     if sum > 0.0 {
