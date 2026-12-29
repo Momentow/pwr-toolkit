@@ -212,7 +212,11 @@ impl App {
 
     fn draw_total(&self, f: &mut Frame, area: Rect, s: &Sample) {
         let b = &s.battery;
-        let name = if s.rest.is_some() { "power: whole laptop" } else { "power: SoC only, not on battery" };
+        let name = match s.rest {
+            Some(_) => "power: whole laptop",
+            None if s.battery.discharging() => "power: SoC only, waiting for the battery gauge",
+            None => "power: SoC only, not on battery",
+        };
         let charge = b.energy_wh / b.full_wh.max(1e-9);
         let [full, middle, empty] = theme().heat;
         let mut info = vec![
@@ -283,7 +287,12 @@ impl App {
             let row = Rect { y: inner.y + i as u16, height: 1, ..inner };
             let outside = i == 4;
             if outside && s.rest.is_none() {
-                f.render_widget(Line::styled(format!("{:<12}unknown while not on battery", p.name), theme().off), row);
+                let why = if s.battery.discharging() {
+                    "waiting for the battery gauge"
+                } else {
+                    "unknown while not on battery"
+                };
+                f.render_widget(Line::styled(format!("{:<12}{why}", p.name), theme().off), row);
                 continue;
             }
             let v = p.history.back().copied().unwrap_or(0.0);

@@ -71,14 +71,23 @@ pub struct Gauge {
     read_at: Option<Instant>,
     /// Reads since the last refresh was seen.
     polls: u32,
+    /// The next refresh still covers time from before the charger was plugged in or out.
+    mixed: bool,
 }
 
 impl Gauge {
     pub fn new() -> Self {
-        Gauge { battery: Battery::default(), split: Split::default(), tick_at: Instant::now(), read_at: None, polls: 0 }
+        Gauge {
+            battery: Battery::default(),
+            split: Split::default(),
+            tick_at: Instant::now(),
+            read_at: None,
+            polls: 0,
+            mixed: false,
+        }
     }
 
-    /// Watts outside the SoC, or None when not running on battery.
+    /// Watts outside the SoC, or None when not running on battery or not known yet.
     pub fn rest(&self) -> Option<f64> {
         self.split.rest.filter(|_| self.battery.discharging())
     }
@@ -100,22 +109,33 @@ impl Gauge {
         if !due {
             return;
         }
-        let first = self.read_at.is_none();
         self.read_at = Some(Instant::now());
         self.polls += 1;
         let Ok(text) = fs::read_to_string(UEVENT) else { return };
-        let new = parse(&text);
-        if new.status != self.battery.status {
-            self.split = Split::default();
-            self.split.add(soc_watts, dt);
+        self.observe(parse(&text), waited);
+    }
+
+    fn observe(&mut self, new: Battery, waited: Duration) {
+        let first = self.battery.status.is_empty();
+        if !first && new.status != self.battery.status {
+            // The charger was plugged in or out. The gauge still holds a value from before, such as
+            // the charging power, and its next one is a mean that includes such time.
+            *self = Gauge { battery: new, read_at: self.read_at, mixed: true, ..Gauge::new() };
+            return;
         }
+        let searching = self.split.ticks < 2;
         // An unchanged value can also be a real refresh, so do not wait for a change forever.
         if first || new.watts != self.battery.watts || waited > Duration::from_millis(11_500) {
             // Already changed at the first look: we are late, so look earlier next time.
             let late = !first && !searching && self.polls == 1;
             self.tick_at = Instant::now() - Duration::from_secs(late as u64);
             self.polls = 0;
-            self.split.tick(new.watts);
+            if self.mixed {
+                self.mixed = false;
+                self.split = Split::default();
+            } else {
+                self.split.tick(new.watts);
+            }
         }
         self.battery = new;
     }
@@ -138,6 +158,26 @@ mod tests {
         s.add(20.0, 10.0);
         s.tick(11.0);
         assert_eq!(s.rest, Some(0.0)); // never negative
+    }
+
+    #[test]
+    fn charging_power_is_not_taken_for_use_after_unplugging() {
+        let at = |status: &str, watts| Battery { status: status.into(), watts, ..Default::default() };
+        let second = Duration::from_secs(1);
+        let mut g = Gauge::new();
+        g.split.add(4.0, 1.0);
+        g.observe(at("Charging", 38.2), second);
+        assert_eq!(g.rest(), None);
+        // Values recorded while unplugging: one refresh still shows the charging power.
+        for watts in [38.2, 39.2, 39.2] {
+            g.observe(at("Discharging", watts), second);
+            assert_eq!(g.rest(), None, "{watts}");
+            g.split.add(4.0, 1.0);
+        }
+        g.observe(at("Discharging", 9.2), second);
+        assert!((g.rest().unwrap() - 5.2).abs() < 1e-9);
+        g.observe(at("Charging", 9.5), second);
+        assert_eq!(g.rest(), None);
     }
 
     #[test]
