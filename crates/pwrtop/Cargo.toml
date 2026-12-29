@@ -1,0 +1,13 @@
+[package]
+name = "pwrtop"
+version = "0.1.0"
+description = "Live view of where a laptop's power goes: SoC parts, cores, processes, apps and devices"
+keywords = ["power", "battery", "top", "monitor", "tui"]
+categories = ["command-line-utilities"]
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+libc.workspace = true
+ratatui.workspace = true

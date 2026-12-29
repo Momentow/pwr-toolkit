@@ -1,0 +1,16 @@
+[package]
+name = "pwr-toolkit"
+version = "0.1.0"
+description = "Find out what drains a laptop's battery and what can be switched off"
+keywords = ["power", "battery", "laptop", "linux"]
+categories = ["command-line-utilities"]
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "pwr"
+path = "src/main.rs"
+
+[dependencies]
+pwrtop.workspace = true

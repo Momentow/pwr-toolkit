@@ -1,0 +1,18 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/Momentow/pwr-toolkit"
+
+[workspace.dependencies]
+libc = "0.2"
+pwrtop = { path = "crates/pwrtop", version = "0.1.0" }
+ratatui = "0.30"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "unwind" # the panic hook must restore the terminal
