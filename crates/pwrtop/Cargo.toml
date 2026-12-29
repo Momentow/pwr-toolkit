@@ -5,6 +5,7 @@ description = "Live view of where a laptop's power goes: SoC parts, cores, proce
 keywords = ["power", "battery", "top", "monitor", "tui"]
 categories = ["command-line-utilities"]
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 

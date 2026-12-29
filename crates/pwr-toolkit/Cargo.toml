@@ -5,6 +5,7 @@ description = "Find out what drains a laptop's battery and what can be switched 
 keywords = ["power", "battery", "laptop", "linux"]
 categories = ["command-line-utilities"]
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
