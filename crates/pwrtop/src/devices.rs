@@ -1,5 +1,5 @@
-//! State of devices outside the SoC. Only the SSD gets watts (an upper bound from its own
-//! data sheet values); nothing else has a sensor, and the display says so.
+//! State of devices outside the SoC. Only a known SSD gets watts (an upper bound from its
+//! own data sheet values); nothing else has a sensor, and the display says so.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -59,12 +59,14 @@ pub struct Devices {
     slow: Vec<Device>,
     slow_at: Option<Instant>,
     disk: Option<[u64; 3]>,
+    disk_model: String,
     net: Option<[u64; 2]>,
 }
 
-/// Upper bound in watts for the WD SN7100, from `nvme id-ctrl`: 0.02 asleep, 0.22 idle, 4.6 maximum.
-fn ssd_bound(ios: bool, busy: f64) -> f64 {
-    if ios { 0.22 + busy.min(1.0) * (4.6 - 0.22) } else { 0.02 }
+/// Upper bound in watts, from `nvme id-ctrl`: 0.02 asleep, 0.22 idle, 4.6 maximum.
+/// None for every other model, because the limits differ.
+fn ssd_bound(model: &str, ios: bool, busy: f64) -> Option<f64> {
+    (model == "WD_BLACK SN7100 2TB").then(|| if ios { 0.22 + busy.min(1.0) * (4.6 - 0.22) } else { 0.02 })
 }
 
 impl Devices {
@@ -77,7 +79,15 @@ impl Devices {
             .flat_map(|card| fs::read_dir(card.path()).into_iter().flatten().flatten())
             .find(|c| c.file_name().to_string_lossy().contains("-eDP-"))
             .map(|c| c.path().join("dpms"));
-        Devices { dpms, debugfs: Path::new("/sys/kernel/debug/dri").join(address), slow: Vec::new(), slow_at: None, disk: None, net: None }
+        Devices {
+            dpms,
+            debugfs: Path::new("/sys/kernel/debug/dri").join(address),
+            slow: Vec::new(),
+            slow_at: None,
+            disk: None,
+            disk_model: text("/sys/block/nvme0n1/device/model").unwrap_or_default(),
+            net: None,
+        }
     }
 
     pub fn sample(&mut self, soc: &Soc, dt: f64) -> Vec<Device> {
@@ -110,7 +120,8 @@ impl Devices {
             name: "SSD",
             state: format!("{} read, {} write", rate(d[0] * 512.0), rate(d[1] * 512.0)),
             level: if ios { Level::Active } else { Level::Asleep },
-            watts: format!("≤{:.2} W", ssd_bound(ios, d[2] / 1000.0)),
+            watts: ssd_bound(&self.disk_model, ios, d[2] / 1000.0)
+                .map_or("no sensor".into(), |w| format!("≤{w:.2} W")),
         })
     }
 
@@ -198,7 +209,10 @@ mod tests {
 
     #[test]
     fn ssd_bounds() {
-        assert_eq!(ssd_bound(false, 0.0), 0.02);
-        assert!((ssd_bound(true, 3.0) - 4.6).abs() < 1e-9);
+        let known = "WD_BLACK SN7100 2TB";
+        assert_eq!(ssd_bound(known, false, 0.0), Some(0.02));
+        assert!((ssd_bound(known, true, 3.0).unwrap() - 4.6).abs() < 1e-9);
+        assert_eq!(ssd_bound("Samsung SSD 990 PRO 2TB", true, 3.0), None);
+        assert_eq!(ssd_bound("", false, 0.0), None);
     }
 }
