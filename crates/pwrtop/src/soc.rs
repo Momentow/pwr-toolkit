@@ -32,6 +32,30 @@ pub struct Soc {
     pub exact_cores: bool,
 }
 
+/// Refuses processors whose core layout is not the one in `SLOT`: they can use the same
+/// `gpu_metrics` version, so the numbers would be wrong without any sign of it.
+pub fn check_chip() -> Result<(), String> {
+    let read = |p: &str| fs::read_to_string(p).unwrap_or_default();
+    known_chip(&read("/proc/cpuinfo"), &read("/sys/devices/system/cpu/present"))
+}
+
+fn known_chip(cpuinfo: &str, present: &str) -> Result<(), String> {
+    let field = |name: &str| {
+        cpuinfo.lines().filter_map(|l| l.split_once(':')).find(|(k, _)| k.trim() == name).map_or("", |(_, v)| v.trim())
+    };
+    let id = (field("vendor_id"), field("cpu family"), field("model"));
+    // "present" also counts CPUs that are switched off, so it tells the 12-core chips from smaller ones.
+    if id == ("AuthenticAMD", "26", "36") && present.trim() == "0-23" {
+        return Ok(());
+    }
+    let name = Some(field("model name")).filter(|n| !n.is_empty()).unwrap_or("unknown");
+    Err(format!(
+        "unsupported processor: {name}\n\
+         This version knows only the 12-core AMD \"Strix Point\" chips, such as the Ryzen AI 9 HX 370.\n\
+         On other processors its numbers would be wrong."
+    ))
+}
+
 /// Decodes `struct gpu_metrics_v3_0`. Any other version is rejected.
 fn decode(b: &[u8]) -> Option<Soc> {
     if b.len() < 264 || b[..4] != [0x08, 0x01, 3, 0] {
@@ -176,6 +200,18 @@ impl SocReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepts_only_the_known_core_layout() {
+        let info = |vendor, model, name| {
+            format!("processor\t: 0\nvendor_id\t: {vendor}\ncpu family\t: 26\nmodel\t\t: {model}\nmodel name\t: {name}\n")
+        };
+        let known = info("AuthenticAMD", 36, "Ryzen AI 9 HX 370");
+        assert!(known_chip(&known, "0-23\n").is_ok());
+        assert!(known_chip(&known, "0-19\n").is_err()); // same family and model, 10 cores
+        assert!(known_chip(&info("AuthenticAMD", 112, "Other chip"), "0-23\n").unwrap_err().contains("Other chip"));
+        assert!(known_chip("", "").unwrap_err().contains("unknown"));
+    }
 
     #[test]
     fn decodes_v3_and_scales_cores_to_total() {

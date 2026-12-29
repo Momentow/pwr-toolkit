@@ -56,6 +56,7 @@ pub struct Sampler {
 
 impl Sampler {
     fn new() -> Result<Self, String> {
+        soc::check_chip()?;
         let gpu = (0..8)
             .map(|i| PathBuf::from(format!("/sys/class/drm/card{i}/device")))
             .find(|p| p.join("gpu_metrics").exists())
@@ -149,7 +150,7 @@ pub fn cli(name: &str, args: &[String]) -> ExitCode {
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
-        [] => theme::load().and_then(|theme| ui::run(Sampler::new()?, theme)),
+        [] => Sampler::new().and_then(|sampler| ui::run(sampler, theme::load()?)),
         ["--once"] => Sampler::new().and_then(print_once),
         ["-h" | "--help" | "help"] => {
             println!("{name} - {HELP}");
