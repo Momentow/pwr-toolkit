@@ -94,9 +94,9 @@ impl Gauge {
         // Reading costs an embedded-controller call: once the refresh time is known, skip reads
         // until the next one is near.
         let searching = self.split.ticks < 2;
-        let due = self.read_at.is_none_or(|t| {
-            t.elapsed() > Duration::from_millis(900) && (searching || waited > Duration::from_secs(9))
-        });
+        let due = self
+            .read_at
+            .is_none_or(|t| t.elapsed() > Duration::from_millis(900) && (searching || waited > Duration::from_secs(9)));
         if !due {
             return;
         }
@@ -142,7 +142,9 @@ mod tests {
 
     #[test]
     fn parses_uevent() {
-        let b = parse("POWER_SUPPLY_STATUS=Discharging\nPOWER_SUPPLY_POWER_NOW=8501000\nPOWER_SUPPLY_ENERGY_FULL_DESIGN=1\n");
+        let b = parse(
+            "POWER_SUPPLY_STATUS=Discharging\nPOWER_SUPPLY_POWER_NOW=8501000\nPOWER_SUPPLY_ENERGY_FULL_DESIGN=1\n",
+        );
         assert!(b.discharging() && b.watts == 8.501 && b.full_wh == 0.0);
     }
 }

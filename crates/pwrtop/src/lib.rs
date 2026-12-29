@@ -120,16 +120,22 @@ fn print_once(mut sampler: Sampler) -> Result<(), String> {
             println!("Whole laptop    {:6.2} W   (battery gauge {:.2} W)", soc[0] + rest, s.battery.watts);
             println!("  Outside SoC   {rest:6.2} W   screen, SSD, Wi-Fi, lights, losses");
             if !s.settled {
-                println!("  Provisional: whole laptop and outside SoC need about 20 s to settle; the live view shows when they have.");
+                println!(
+                    "  Provisional: whole laptop and outside SoC need about 20 s to settle; the live view shows when they have."
+                );
             }
         }
         None => println!("Whole laptop    unknown: battery is \"{}\"", s.battery.status),
     }
-    println!("  SoC           {:6.2} W   ({})", soc[0], match (s.soc.exact_package, s.soc.exact_cores) {
-        (true, true) => "exact counters",
-        (true, false) => "exact package counter, core values estimated",
-        _ => "firmware estimate",
-    });
+    println!(
+        "  SoC           {:6.2} W   ({})",
+        soc[0],
+        match (s.soc.exact_package, s.soc.exact_cores) {
+            (true, true) => "exact counters",
+            (true, false) => "exact package counter, core values estimated",
+            _ => "firmware estimate",
+        }
+    );
     for (name, w) in ["CPU cores", "GPU", "NPU", "SoC other"].iter().zip(&soc[1..]) {
         println!("    {name:<11} {w:6.2} W");
     }

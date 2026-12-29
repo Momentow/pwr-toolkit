@@ -185,7 +185,14 @@ impl Tasks {
     pub fn new() -> Self {
         // SAFETY: sysconf has no preconditions.
         let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
-        Tasks { prices: Prices::default(), procs: HashMap::new(), groups: HashMap::new(), gpu: HashMap::new(), hz, round: 0 }
+        Tasks {
+            prices: Prices::default(),
+            procs: HashMap::new(),
+            groups: HashMap::new(),
+            gpu: HashMap::new(),
+            hz,
+            round: 0,
+        }
     }
 
     /// Returns (processes, apps). The first call only sets the baseline and returns nothing.
@@ -209,7 +216,8 @@ impl Tasks {
             if fresh {
                 let group = fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap_or_default();
                 let app = app_name(group.trim().trim_start_matches("0::").trim_end_matches('/'));
-                self.procs.insert(pid, Proc { start: st.start, ticks: 0, name: String::new(), app, gpu_fds: Vec::new() });
+                self.procs
+                    .insert(pid, Proc { start: st.start, ticks: 0, name: String::new(), app, gpu_fds: Vec::new() });
             }
             let p = self.procs.get_mut(&pid).expect("inserted above");
             p.ticks = st.ticks;
@@ -359,7 +367,10 @@ mod tests {
     #[test]
     fn names() {
         assert_eq!(app_name(""), "kernel");
-        assert_eq!(app_name("/a/app-org.mozilla.firefox@c880084c2162487085a6f58a03021397.service"), "org.mozilla.firefox");
+        assert_eq!(
+            app_name("/a/app-org.mozilla.firefox@c880084c2162487085a6f58a03021397.service"),
+            "org.mozilla.firefox"
+        );
         assert_eq!(app_name("/a/app-flatpak-org.kde.kwi-1194803770.scope"), "org.kde.kwi");
         assert_eq!(app_name("/a/app-geoclue\\x2ddemo\\x2dagent@autostart.service"), "geoclue-demo-agent");
         assert_eq!(app_name("/system.slice"), "system.slice (short-lived)");

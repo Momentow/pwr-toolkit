@@ -96,7 +96,12 @@ impl Devices {
             self.slow_at = Some(Instant::now());
         }
         let mut out = self.slow.clone();
-        let memory = format!("{} MHz, {} read, {} write", soc.mem_mhz, rate(soc.dram_read as f64 * 1e6), rate(soc.dram_write as f64 * 1e6));
+        let memory = format!(
+            "{} MHz, {} read, {} write",
+            soc.mem_mhz,
+            rate(soc.dram_read as f64 * 1e6),
+            rate(soc.dram_write as f64 * 1e6)
+        );
         let at = out.len().min(2);
         out.insert(at, Device { watts: "in SoC other".into(), ..dev("Memory", memory, Level::On) });
         if let Some(d) = self.ssd(dt) {
@@ -110,7 +115,10 @@ impl Devices {
 
     fn ssd(&mut self, dt: f64) -> Option<Device> {
         let all = fs::read_to_string("/proc/diskstats").ok()?;
-        let f: Vec<&str> = all.lines().map(|l| l.split_ascii_whitespace().collect::<Vec<_>>()).find(|f| f.get(2) == Some(&"nvme0n1"))?;
+        let f: Vec<&str> = all
+            .lines()
+            .map(|l| l.split_ascii_whitespace().collect::<Vec<_>>())
+            .find(|f| f.get(2) == Some(&"nvme0n1"))?;
         let n = |i: usize| f.get(i)?.parse::<u64>().ok();
         let now = [n(5)?, n(9)?, n(12)?]; // sectors read, sectors written, busy ms
         let old = self.disk.replace(now)?;
@@ -120,8 +128,7 @@ impl Devices {
             name: "SSD",
             state: format!("{} read, {} write", rate(d[0] * 512.0), rate(d[1] * 512.0)),
             level: if ios { Level::Active } else { Level::Asleep },
-            watts: ssd_bound(&self.disk_model, ios, d[2] / 1000.0)
-                .map_or("no sensor".into(), |w| format!("≤{w:.2} W")),
+            watts: ssd_bound(&self.disk_model, ios, d[2] / 1000.0).map_or("no sensor".into(), |w| format!("≤{w:.2} W")),
         })
     }
 
@@ -151,19 +158,31 @@ impl Devices {
         }
         let kbd = Path::new("/sys/class/leds/asus::kbd_backlight");
         if let (Some(now), Some(max)) = (number(kbd.join("brightness")), number(kbd.join("max_brightness"))) {
-            v.push(dev("Keyboard light", format!("level {now} of {max}"), if now > 0.0 { Level::On } else { Level::Asleep }));
+            v.push(dev(
+                "Keyboard light",
+                format!("level {now} of {max}"),
+                if now > 0.0 { Level::On } else { Level::Asleep },
+            ));
         }
 
         let codecs = dirs("/sys/bus/hdaudio/devices");
         let playing = codecs.iter().any(|d| runtime_active(d));
-        v.push(dev("Audio", if playing { "awake" } else { "suspended" }.into(), if playing { Level::On } else { Level::Asleep }));
+        v.push(dev(
+            "Audio",
+            if playing { "awake" } else { "suspended" }.into(),
+            if playing { Level::On } else { Level::Asleep },
+        ));
 
         // Bluetooth is switched by rfkill; "soft" and "hard" are 1 when blocked.
         let blocked = dirs("/sys/class/rfkill")
             .iter()
             .filter(|d| text(d.join("type")).as_deref() == Some("bluetooth"))
             .any(|d| ["soft", "hard"].iter().any(|f| text(d.join(f)).as_deref() == Some("1")));
-        v.push(dev("Bluetooth", if blocked { "off" } else { "on" }.into(), if blocked { Level::Asleep } else { Level::On }));
+        v.push(dev(
+            "Bluetooth",
+            if blocked { "off" } else { "on" }.into(),
+            if blocked { Level::Asleep } else { Level::On },
+        ));
 
         for d in dirs("/sys/bus/usb/devices") {
             let Some(product) = text(d.join("product")).filter(|p| !p.contains("Host Controller")) else { continue };
@@ -179,9 +198,14 @@ impl Devices {
                 _ => continue,
             };
             let awake = runtime_active(&d);
-            v.push(dev(name, if awake { "awake" } else { "suspended" }.into(), if awake { Level::On } else { Level::Asleep }));
+            v.push(dev(
+                name,
+                if awake { "awake" } else { "suspended" }.into(),
+                if awake { Level::On } else { Level::Asleep },
+            ));
         }
-        if let Some(d) = dirs("/sys/class/hwmon").into_iter().find(|d| text(d.join("name")).as_deref() == Some("asus")) {
+        if let Some(d) = dirs("/sys/class/hwmon").into_iter().find(|d| text(d.join("name")).as_deref() == Some("asus"))
+        {
             let rpm = number(d.join("fan1_input")).unwrap_or(0.0).max(number(d.join("fan2_input")).unwrap_or(0.0));
             v.push(dev("Fans", format!("{rpm} rpm"), if rpm > 0.0 { Level::Active } else { Level::Asleep }));
         }

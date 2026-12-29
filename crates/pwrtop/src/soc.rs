@@ -142,9 +142,8 @@ fn open_core_counters() -> Option<CoreCounters> {
         // struct perf_event_attr, first published size (64 bytes): type, size, config, zeros.
         let attr: [u64; 8] = [kind | 64 << 32, config, 0, 0, 0, 0, 0, 0];
         // SAFETY: attr is a valid 64-byte perf_event_attr that outlives the call.
-        let fd = unsafe {
-            libc::syscall(libc::SYS_perf_event_open, attr.as_ptr(), -1i64, cpu as i64, -1i64, FD_CLOEXEC)
-        };
+        let fd =
+            unsafe { libc::syscall(libc::SYS_perf_event_open, attr.as_ptr(), -1i64, cpu as i64, -1i64, FD_CLOEXEC) };
         if fd < 0 {
             return None;
         }
@@ -208,7 +207,9 @@ mod tests {
     #[test]
     fn accepts_only_the_known_core_layout() {
         let info = |vendor, model, name| {
-            format!("processor\t: 0\nvendor_id\t: {vendor}\ncpu family\t: 26\nmodel\t\t: {model}\nmodel name\t: {name}\n")
+            format!(
+                "processor\t: 0\nvendor_id\t: {vendor}\ncpu family\t: 26\nmodel\t\t: {model}\nmodel name\t: {name}\n"
+            )
         };
         let known = info("AuthenticAMD", 36, "Ryzen AI 9 HX 370");
         assert!(known_chip(&known, "0-23\n").is_ok());

@@ -189,7 +189,10 @@ impl App {
         let area = f.area();
         f.render_widget(Block::new().style(Style::new().fg(theme().fg).bg(theme().bg.unwrap_or(Color::Reset))), area);
         if area.width < 80 || area.height < 24 {
-            f.render_widget(Paragraph::new("this view needs a terminal of at least 80x24").alignment(Alignment::Center), area);
+            f.render_widget(
+                Paragraph::new("this view needs a terminal of at least 80x24").alignment(Alignment::Center),
+                area,
+            );
             return;
         }
         let Some(s) = self.last.take() else {
@@ -212,7 +215,10 @@ impl App {
         let name = if s.rest.is_some() { "power: whole laptop" } else { "power: SoC only, not on battery" };
         let charge = b.energy_wh / b.full_wh.max(1e-9);
         let [full, middle, empty] = theme().heat;
-        let mut info = vec![Span::styled("BAT ", theme().title).bold(), Span::styled(format!("{:.0}% ", charge * 100.0), theme().fg)];
+        let mut info = vec![
+            Span::styled("BAT ", theme().title).bold(),
+            Span::styled(format!("{:.0}% ", charge * 100.0), theme().fg),
+        ];
         info.extend(meter(10, charge, &[empty, middle, full]));
         if s.rest.is_some() {
             // The long mean is steadier than the current value.
@@ -281,7 +287,10 @@ impl App {
                 continue;
             }
             let v = p.history.back().copied().unwrap_or(0.0);
-            let mut spans = vec![Span::styled(format!("{:<12}", p.name), theme().title), Span::styled(format!("{v:>5.2} W "), theme().fg)];
+            let mut spans = vec![
+                Span::styled(format!("{:<12}", p.name), theme().title),
+                Span::styled(format!("{v:>5.2} W "), theme().fg),
+            ];
             spans.extend(meter(bar, v / total, &theme().heat));
             spans.push(Span::styled(format!("{:>4.0}% ", v / total * 100.0), theme().fg));
             let used = 12 + 8 + bar as u16 + 6;
@@ -300,8 +309,12 @@ impl App {
             .title_top(title(label))
             .title_top(key("g", if self.apps_view { ": show processes" } else { ": show apps" }))
             .title_top(
-                tag(vec![Span::styled("← ", theme().key).bold(), Span::styled(sort_name, theme().fg), Span::styled(" →", theme().key).bold()])
-                    .right_aligned(),
+                tag(vec![
+                    Span::styled("← ", theme().key).bold(),
+                    Span::styled(sort_name, theme().fg),
+                    Span::styled(" →", theme().key).bold(),
+                ])
+                .right_aligned(),
             );
         let me = std::process::id();
         if let Some(own) = s.procs.iter().find(|r| r.pid == Some(me)) {
@@ -381,7 +394,10 @@ fn draw_cores(f: &mut Frame, area: Rect, s: &Sample) {
         .collect();
     let soc = &s.soc;
     if inner.height as usize > rows {
-        lines.push(Line::styled(format!("GPU {:>3}% {:>4} MHz   memory {} MHz", soc.gpu_busy, soc.gpu_mhz, soc.mem_mhz), theme().dim));
+        lines.push(Line::styled(
+            format!("GPU {:>3}% {:>4} MHz   memory {} MHz", soc.gpu_busy, soc.gpu_mhz, soc.mem_mhz),
+            theme().dim,
+        ));
     }
     if inner.height as usize > rows + 1 {
         let fast = soc.core_mhz[..4].iter().max().copied().unwrap_or(0);
@@ -415,7 +431,10 @@ fn draw_devices(f: &mut Frame, area: Rect, s: &Sample) {
             let text = if narrow && (d.watts == "no sensor" || d.watts == "in SoC other") { "-" } else { &d.watts };
             Line::from(vec![
                 Span::styled(dot, color),
-                Span::styled(format!("{:<16}", d.name), if d.level == Level::Asleep { theme().dim } else { theme().title }),
+                Span::styled(
+                    format!("{:<16}", d.name),
+                    if d.level == Level::Asleep { theme().dim } else { theme().title },
+                ),
                 Span::styled(fit(&d.state, state), if d.level == Level::Asleep { theme().dim } else { theme().fg }),
                 Span::styled(format!("{text:>watts_width$}"), watts),
             ])
@@ -450,11 +469,11 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, mut sampler: Sampler) -> 
         let ready = event::poll(next.saturating_duration_since(Instant::now())).map_err(|e| e.to_string())?;
         if ready
             && let Event::Key(k) = event::read().map_err(|e| e.to_string())?
-                && k.kind == KeyEventKind::Press
-                && !app.key(k.code, k.modifiers.contains(KeyModifiers::CONTROL))
-            {
-                break;
-            }
+            && k.kind == KeyEventKind::Press
+            && !app.key(k.code, k.modifiers.contains(KeyModifiers::CONTROL))
+        {
+            break;
+        }
         if Instant::now() >= next {
             app.add(sampler.sample()?);
             next = Instant::now() + Duration::from_millis(INTERVALS[app.interval]);

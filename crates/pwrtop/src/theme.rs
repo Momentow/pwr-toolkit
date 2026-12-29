@@ -240,7 +240,8 @@ mod tests {
         assert_eq!(load(), Ok(BUILT_IN)); // no btop.conf
         assert_eq!(fs::read_to_string(&own).unwrap(), DEFAULT_CONFIG);
 
-        fs::write(config.join("btop/btop.conf"), "color_theme = \"/gone/mine.theme\"\ntheme_background = true\n").unwrap();
+        fs::write(config.join("btop/btop.conf"), "color_theme = \"/gone/mine.theme\"\ntheme_background = true\n")
+            .unwrap();
         assert_eq!(load().unwrap().bg, Some(Color::Rgb(16, 16, 16)));
         fs::write(config.join("btop/btop.conf"), "color_theme = \"mine\"\ntheme_background = false\n").unwrap();
         assert_eq!(load().unwrap().fg, Color::Rgb(32, 32, 32));
